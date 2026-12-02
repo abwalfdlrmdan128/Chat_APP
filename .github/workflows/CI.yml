@@ -1,0 +1,67 @@
+
+name: Chat App CI
+
+on:
+  push:
+    branches: [main]
+
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+
+  # Backend CI
+  backend:
+    name: Backend - .NET 8
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore Dependencies
+        run: dotnet restore ChatApp/Chat.sln
+
+      - name: Build Backend
+        run: dotnet build ChatApp/Chat.sln --no-restore
+
+      - name: Run Backend Tests
+        run: dotnet test ChatApp/Chat.sln --no-build
+
+
+  # Frontend CI
+  frontend:
+    name: Frontend - Angular
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: ChatApp/chat-client
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ChatApp/chat-client/package-lock.json
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Build Angular
+        run: npm run build
+
+      - name: Run Angular Tests
+        run: npm test -- --watch=false
