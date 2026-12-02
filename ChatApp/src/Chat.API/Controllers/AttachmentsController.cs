@@ -53,3 +53,4 @@ public class AttachmentsController(IAttachmentService attachments) : ControllerB
         return File(stream, type);
     }
 
+}
