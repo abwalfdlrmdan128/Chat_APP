@@ -43,6 +43,7 @@ jobs:
         run: dotnet publish src/Chat.API/Chat.API.csproj -c Release -o ./publish
         working-directory: ChatApp
 
+     
       - name: Configure Production Settings
         shell: pwsh
         env:
@@ -52,26 +53,46 @@ jobs:
           $path = "./ChatApp/publish/web.config"
 
           [xml]$xml = Get-Content $path
-          $aspNetCore = $xml.configuration.location.'system.webServer'.aspNetCore
+
+          $aspNetCore = $xml.SelectSingleNode(
+              "/configuration/location/system.webServer/aspNetCore"
+          )
+
+          if ($null -eq $aspNetCore) {
+              throw "Could not find aspNetCore element in web.config"
+          }
 
           $aspNetCore.SetAttribute("hostingModel", "inprocess")
 
-          $envVars = $xml.CreateElement("environmentVariables")
+          $envVars = $aspNetCore.SelectSingleNode("environmentVariables")
+
+          if ($null -eq $envVars) {
+              $envVars = $xml.CreateElement("environmentVariables")
+              $aspNetCore.AppendChild($envVars) | Out-Null
+          }
 
           $settings = @{
-            "Jwt__Key" = $env:JWT_KEY
-            "ConnectionStrings__DefaultConnection" = $env:DB_CONNECTION
-            "Database__ApplyMigrationsOnStartup" = "false"
+              "Jwt__Key" = $env:JWT_KEY
+              "ConnectionStrings__DefaultConnection" = $env:DB_CONNECTION
+              "Database__ApplyMigrationsOnStartup" = "false"
+              "ASPNETCORE_ENVIRONMENT" = "Production"
           }
 
           foreach ($setting in $settings.GetEnumerator()) {
-            $item = $xml.CreateElement("environmentVariable")
-            $item.SetAttribute("name", $setting.Key)
-            $item.SetAttribute("value", $setting.Value)
-            $envVars.AppendChild($item) | Out-Null
+              $name = $setting.Key
+              $value = $setting.Value
+
+              $item = $envVars.SelectSingleNode("environmentVariable[@name='$name']")
+
+              if ($null -eq $item) {
+                  $item = $xml.CreateElement("environmentVariable")
+                  $item.SetAttribute("name", $name)
+                  $envVars.AppendChild($item) | Out-Null
+              }
+
+              $item.SetAttribute("value", $value)
           }
 
-          $aspNetCore.AppendChild($envVars) | Out-Null
           $xml.Save($path)
 
       - name: Create Offline File
