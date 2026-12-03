@@ -2,22 +2,31 @@
 name: Deploy Backend to Somee
 
 on:
-  push:
+  workflow_run:
+    workflows: ["Chat App CI"]
+    types:
+      - completed
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
+    if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: '8.0.x'
 
       - name: Publish Backend
         run: dotnet publish src/Chat.API/Chat.API.csproj -c Release -o ./publish
@@ -30,5 +39,5 @@ jobs:
           username: ${{ secrets.SOMEE_FTP_USERNAME }}
           password: ${{ secrets.SOMEE_FTP_PASSWORD }}
           protocol: ftp
-          local-dir: ./publish/
+          local-dir: ./ChatApp/publish/
           server-dir: /www.Chatme.somee.com/
