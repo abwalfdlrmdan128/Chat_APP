@@ -28,6 +28,17 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build Angular
+        run: |
+          npm ci
+          npm run build
+        working-directory: ChatApp/chat-client
+
       - name: Publish Backend
         run: dotnet publish src/Chat.API/Chat.API.csproj -c Release -o ./publish
         working-directory: ChatApp
