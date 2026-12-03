@@ -1,0 +1,70 @@
+
+name: Deploy Backend to Somee
+
+on:
+  workflow_run:
+    workflows: ["Chat App CI"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish Backend
+        run: dotnet publish src/Chat.API/Chat.API.csproj -c Release -o ./publish
+        working-directory: ChatApp
+
+      - name: Configure Production Settings
+        shell: pwsh
+        env:
+          JWT_KEY: ${{ secrets.JWT_KEY }}
+          DB_CONNECTION: ${{ secrets.SOMEE_DB_CONNECTION }}
+        run: |
+          $path = "./ChatApp/publish/web.config"
+
+          [xml]$xml = Get-Content $path
+          $aspNetCore = $xml.configuration.location.'system.webServer'.aspNetCore
+
+          $aspNetCore.SetAttribute("hostingModel", "inprocess")
+
+          $envVars = $xml.CreateElement("environmentVariables")
+
+          $jwt = $xml.CreateElement("environmentVariable")
+          $jwt.SetAttribute("name", "Jwt__Key")
+          $jwt.SetAttribute("value", $env:JWT_KEY)
+          $envVars.AppendChild($jwt) | Out-Null
+
+          $db = $xml.CreateElement("environmentVariable")
+          $db.SetAttribute("name", "ConnectionStrings__DefaultConnection")
+          $db.SetAttribute("value", $env:DB_CONNECTION)
+          $envVars.AppendChild($db) | Out-Null
+
+          $aspNetCore.AppendChild($envVars) | Out-Null
+
+          $xml.Save($path)
+
+      - name: Deploy to Somee via FTP
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.SOMEE_FTP_SERVER }}
+          username: ${{ secrets.SOMEE_FTP_USERNAME }}
+          password: ${{ secrets.SOMEE_FTP_PASSWORD }}
+          protocol: ftp
+          local-dir: ./ChatApp/publish/
+          server-dir: /www.Chatme.somee.com/
