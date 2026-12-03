@@ -4,8 +4,10 @@ name: Deploy Backend to Somee
 on:
   workflow_run:
     workflows: ["Chat App CI"]
-    types: [completed]
-    branches: [main]
+    types:
+      - completed
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -45,21 +47,63 @@ jobs:
 
           $envVars = $xml.CreateElement("environmentVariables")
 
-          $jwt = $xml.CreateElement("environmentVariable")
-          $jwt.SetAttribute("name", "Jwt__Key")
-          $jwt.SetAttribute("value", $env:JWT_KEY)
-          $envVars.AppendChild($jwt) | Out-Null
+          $settings = @{
+            "Jwt__Key" = $env:JWT_KEY
+            "ConnectionStrings__DefaultConnection" = $env:DB_CONNECTION
+            "Database__ApplyMigrationsOnStartup" = "false"
+          }
 
-          $db = $xml.CreateElement("environmentVariable")
-          $db.SetAttribute("name", "ConnectionStrings__DefaultConnection")
-          $db.SetAttribute("value", $env:DB_CONNECTION)
-          $envVars.AppendChild($db) | Out-Null
+          foreach ($setting in $settings.GetEnumerator()) {
+            $item = $xml.CreateElement("environmentVariable")
+            $item.SetAttribute("name", $setting.Key)
+            $item.SetAttribute("value", $setting.Value)
+            $envVars.AppendChild($item) | Out-Null
+          }
 
           $aspNetCore.AppendChild($envVars) | Out-Null
-
           $xml.Save($path)
 
-      - name: Deploy to Somee via FTP
+      - name: Create Offline File
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path ./offline | Out-Null
+          Set-Content -Path ./offline/app_offline.htm `
+            -Value "Application is restarting. Please try again shortly."
+
+      - name: Stop Application
+        shell: pwsh
+        env:
+          FTP_SERVER: ${{ secrets.SOMEE_FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.SOMEE_FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.SOMEE_FTP_PASSWORD }}
+        run: |
+          $uri = "ftp://$($env:FTP_SERVER)/www.Chatme.somee.com/app_offline.htm"
+
+          $request = [System.Net.FtpWebRequest]::Create($uri)
+          $request.Method = [System.Net.WebRequestMethods+Ftp]::UploadFile
+          $request.Credentials = [System.Net.NetworkCredential]::new(
+            $env:FTP_USERNAME, $env:FTP_PASSWORD
+          )
+          $request.UsePassive = $true
+          $request.UseBinary = $true
+          $request.KeepAlive = $false
+
+          $bytes = [System.Text.Encoding]::UTF8.GetBytes(
+            "Application is restarting. Please try again shortly."
+          )
+
+          $request.ContentLength = $bytes.Length
+
+          $stream = $request.GetRequestStream()
+          $stream.Write($bytes, 0, $bytes.Length)
+          $stream.Close()
+
+          $response = $request.GetResponse()
+          $response.Close()
+
+          Start-Sleep -Seconds 10
+
+      - name: Deploy Backend
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.SOMEE_FTP_SERVER }}
@@ -68,3 +112,25 @@ jobs:
           protocol: ftp
           local-dir: ./ChatApp/publish/
           server-dir: /www.Chatme.somee.com/
+
+      - name: Remove Offline File
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        env:
+          FTP_SERVER: ${{ secrets.SOMEE_FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.SOMEE_FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.SOMEE_FTP_PASSWORD }}
+        run: |
+          $uri = "ftp://$($env:FTP_SERVER)/www.Chatme.somee.com/app_offline.htm"
+
+          $request = [System.Net.FtpWebRequest]::Create($uri)
+          $request.Method = [System.Net.WebRequestMethods+Ftp]::DeleteFile
+          $request.Credentials = [System.Net.NetworkCredential]::new(
+            $env:FTP_USERNAME, $env:FTP_PASSWORD
+          )
+          $request.UsePassive = $true
+          $request.KeepAlive = $false
+
+          $response = $request.GetResponse()
+          $response.Close()
